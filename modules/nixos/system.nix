@@ -1,36 +1,25 @@
 # =============================================================================
-#  System Base Configuration Module (modules/nixos/system.nix)
-#  Manages user accounts, locale & time, nix daemon settings, and cache overlay
+#  Base System Configuration (modules/nixos/system.nix)
+#  Users, locale, keyboard layout, Nix daemon settings, and system utilities
 # =============================================================================
 {
-  config,
-  lib,
   pkgs,
-  env,
+  settings,
   ...
 }: let
-  features = env.features or {};
-  cacheMode = features.cacheMode or "overlayfs";
-  cacheSize = features.cacheTmpfsSize or "4G";
-  user = env.username;
-  homeDir = "/home/${user}";
-  cacheDir = "${homeDir}/.cache";
-  lowerDir = "${homeDir}/.cache-lower";
-  runDir = "/run/user-cache/${user}";
-  upperDir = "${runDir}/upper";
-  workDir = "${runDir}/work";
+  sys = settings.system;
+  username = sys.username;
+  locale = sys.defaultLocale or "en_US.UTF-8";
+  regionLocale = sys.regionLocale or locale;
 in {
-  # ---------------------------------------------------------------------------
-  # 👤 User Accounts & Permissions
-  # ---------------------------------------------------------------------------
   users.groups.adbusers = {};
   users.users = {
-    ${env.username} = {
+    ${username} = {
       isNormalUser = true;
-      initialPassword = env.username;
+      initialPassword = username;
       shell = pkgs.fish;
       ignoreShellProgramCheck = true;
-      description = env.username;
+      description = username;
       extraGroups = [
         "networkmanager"
         "wheel"
@@ -45,49 +34,46 @@ in {
         "audio"
       ];
     };
-    root = {
-      initialPassword = "nixos";
-    };
+    root.initialPassword = "nixos";
   };
 
-  # ---------------------------------------------------------------------------
-  # 🌐 Time & Regional Locale Preferences
-  # ---------------------------------------------------------------------------
-  time.timeZone = env.timeZone;
+  time.timeZone = sys.timeZone;
   environment.variables = {
-    LANG = env.defaultLocale;
-    LC_ALL = env.defaultLocale;
+    LANG = locale;
+    LC_ALL = locale;
     NIXPKGS_ALLOW_UNFREE = "1";
+    MAN_DISABLE_CACHE = 1;
   };
   i18n = {
-    defaultLocale = env.defaultLocale;
+    defaultLocale = locale;
     extraLocaleSettings = {
-      LC_ADDRESS = "en_IN";
-      LC_IDENTIFICATION = "en_IN";
-      LC_MEASUREMENT = "en_IN";
-      LC_MONETARY = "en_IN";
-      LC_NAME = "en_IN";
-      LC_NUMERIC = "en_IN";
-      LC_PAPER = "en_IN";
-      LC_TELEPHONE = "en_IN";
-      LC_TIME = "en_IN";
+      LC_ADDRESS = regionLocale;
+      LC_IDENTIFICATION = regionLocale;
+      LC_MEASUREMENT = regionLocale;
+      LC_MONETARY = regionLocale;
+      LC_NAME = regionLocale;
+      LC_NUMERIC = regionLocale;
+      LC_PAPER = regionLocale;
+      LC_TELEPHONE = regionLocale;
+      LC_TIME = regionLocale;
     };
   };
 
-  # ---------------------------------------------------------------------------
-  # ⚙️ Nix Settings, Flakes & Performance Tuning
-  # ---------------------------------------------------------------------------
-  nixpkgs.hostPlatform = env.system;
+  services.xserver = {
+    enable = false;
+    xkb = {
+      layout = sys.keyboardLayout or "us";
+      variant = "";
+    };
+  };
+
   nix.settings = {
-    experimental-features = [
-      "nix-command"
-      "flakes"
-    ];
+    experimental-features = ["nix-command" "flakes"];
     trusted-users = ["root" "@wheel"];
     auto-optimise-store = true;
     pure-eval = false;
     max-jobs = "auto";
-    cores = env.buildCores;
+    cores = sys.buildCores or 0;
     substituters = [
       "https://cache.nixos.org"
       "https://nix-community.cachix.org"
@@ -102,7 +88,7 @@ in {
   nix.gc = {
     automatic = true;
     dates = "weekly";
-    options = "--delete-older-than ${env.autoGcOlderThan}";
+    options = "--delete-older-than ${sys.autoGcOlderThan or "30d"}";
   };
 
   documentation = {
@@ -114,78 +100,5 @@ in {
     info.enable = false;
   };
 
-  # ---------------------------------------------------------------------------
-  # ⚡ Cache Storage (OverlayFS / RAM tmpfs ~/.cache)
-  # ---------------------------------------------------------------------------
-  fileSystems = lib.mkIf (cacheMode == "tmpfs") {
-    "${cacheDir}" = {
-      device = "tmpfs";
-      fsType = "tmpfs";
-      options = [
-        "mode=0700"
-        "uid=${user}"
-        "gid=users"
-        "size=${cacheSize}"
-        "x-gvfs-hide"
-      ];
-      neededForBoot = false;
-    };
-  };
-
-  systemd.services."user-cache-overlay" = lib.mkIf (cacheMode == "overlayfs") {
-    description = "User ~/.cache OverlayFS in RAM (SSD Write-Protection)";
-    wantedBy = ["multi-user.target" "graphical.target"];
-    before = ["display-manager.service" "greetd.service" "user@1000.service"];
-    after = ["local-fs.target"];
-    unitConfig = {
-      ConditionPathExists = homeDir;
-    };
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-      ExecStart = pkgs.writeShellScript "mount-cache-overlay" ''
-        set -euo pipefail
-        if [ ! -d "${lowerDir}" ]; then
-          if [ -d "${cacheDir}" ] && [ ! -L "${cacheDir}" ]; then
-            mv "${cacheDir}" "${lowerDir}"
-          else
-            mkdir -p "${lowerDir}"
-          fi
-          chown -R ${user}:users "${lowerDir}"
-          chmod 0700 "${lowerDir}"
-        fi
-        mkdir -p "${cacheDir}"
-        chown ${user}:users "${cacheDir}"
-        chmod 0700 "${cacheDir}"
-        mkdir -p "${upperDir}" "${workDir}"
-        chown -R ${user}:users "${runDir}"
-        chmod 0700 "${upperDir}" "${workDir}"
-        if ! ${pkgs.util-linux}/bin/mountpoint -q "${cacheDir}"; then
-          ${pkgs.util-linux}/bin/mount -t overlay overlay \
-            -o lowerdir="${lowerDir}",upperdir="${upperDir}",workdir="${workDir}" \
-            "${cacheDir}"
-          echo "✔ OverlayFS mounted on ${cacheDir} (Writes redirected to RAM)"
-        fi
-      '';
-      ExecStop = pkgs.writeShellScript "unmount-cache-overlay" ''
-        if ${pkgs.util-linux}/bin/mountpoint -q "${cacheDir}"; then
-          ${pkgs.util-linux}/bin/umount -l "${cacheDir}" || true
-        fi
-        rm -rf "${runDir}" || true
-      '';
-    };
-  };
-
-  environment.systemPackages = lib.mkIf (cacheMode == "overlayfs") [
-    (pkgs.writeShellScriptBin "sync-cache-to-disk" ''
-      echo "Syncing in-memory upper cache to persistent SSD lower layer..."
-      ${pkgs.rsync}/bin/rsync -av --update "${upperDir}/" "${lowerDir}/"
-      echo "✔ Cache synced to ${lowerDir}"
-    '')
-  ];
-
-  # ---------------------------------------------------------------------------
-  # 📱 System Utility Programs
-  # ---------------------------------------------------------------------------
   programs.localsend.enable = true;
 }

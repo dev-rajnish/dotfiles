@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""
+Rofi script mode that groups installed desktop apps into KDE-style categories.
+Automatically reads all .desktop files from XDG_DATA_HOME and XDG_DATA_DIRS
+so newly installed NixOS, Home Manager, and Flatpak apps appear automatically.
+"""
+
+import configparser
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# Ordered list of (id, label, fallback_icon, matching_xdg_categories)
+CATEGORIES = [
+    ("browsers", "Browsers", "web-browser", {"WebBrowser"}),
+    (
+        "internet",
+        "Internet",
+        "preferences-system-network",
+        {"Network", "Email", "InstantMessaging", "Chat", "IRCClient", "FileTransfer", "RemoteAccess", "News"},
+    ),
+    (
+        "development",
+        "Development",
+        "applications-development",
+        {"Development", "IDE", "RevisionControl", "Debugger", "Building", "Database", "WebDevelopment", "Profiling"},
+    ),
+    (
+        "system",
+        "System",
+        "applications-system",
+        {"System", "TerminalEmulator", "Monitor", "Filesystem", "PackageManager", "Core"},
+    ),
+    (
+        "media",
+        "Media & Graphics",
+        "applications-multimedia",
+        {"AudioVideo", "Audio", "Video", "Music", "Player", "Recorder", "Graphics", "Photography", "Viewer", "2DGraphics", "3DGraphics"},
+    ),
+    (
+        "office",
+        "Office",
+        "applications-office",
+        {"Office", "WordProcessor", "Spreadsheet", "Presentation", "Calendar", "ContactManagement", "Finance"},
+    ),
+    (
+        "utilities",
+        "Utilities",
+        "applications-utilities",
+        {"Utility", "Accessory", "Archiving", "Compression", "FileTools", "FileManager", "Calculator", "TextEditor", "Accessibility"},
+    ),
+    (
+        "settings",
+        "Settings",
+        "preferences-system",
+        {"Settings", "DesktopSettings", "HardwareSettings", "X-GNOME-Settings-Panel"},
+    ),
+    ("games", "Games", "applications-games", {"Game", "Emulator"}),
+    ("other", "Other", "applications-other", set()),
+]
+
+CATEGORY_MAP = {cid: (label, icon, tags) for cid, label, icon, tags in CATEGORIES}
+
+# Nerd Font glyphs for category rows
+CATEGORY_GLYPHS = {
+    "all": "󰀻",
+    "browsers": "󰖟",
+    "internet": "󰛳",
+    "development": "󰨞",
+    "system": "󰒓",
+    "media": "󰕼",
+    "office": "󰈙",
+    "utilities": "󰛨",
+    "settings": "󰢻",
+    "games": "󰊗",
+    "other": "󰏗",
+}
+
+FIELD_CODE_RE = re.compile(r"%[fFuUdDnNickvm]")
+
+
+def get_app_dirs() -> list[Path]:
+    dirs: list[Path] = []
+    xdg_home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+    dirs.append(xdg_home / "applications")
+
+    raw_data_dirs = os.environ.get(
+        "XDG_DATA_DIRS",
+        "/usr/local/share:/usr/share",
+    )
+    for entry in raw_data_dirs.split(":"):
+        if entry:
+            dirs.append(Path(entry) / "applications")
+
+    # Preserve order, drop duplicates and missing paths
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for d in dirs:
+        try:
+            resolved = d.resolve()
+        except OSError:
+            continue
+        if resolved.is_dir() and resolved not in seen:
+            seen.add(resolved)
+            unique.append(resolved)
+    return unique
+
+
+def parse_desktop_file(path: Path, desktop_id: str) -> dict | None:
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read(path, encoding="utf-8")
+    except (configparser.Error, OSError, UnicodeDecodeError):
+        return None
+
+    if "Desktop Entry" not in parser:
+        return None
+
+    entry = parser["Desktop Entry"]
+    if entry.get("Type", "Application").strip() != "Application":
+        return None
+    if entry.get("NoDisplay", "false").strip().lower() == "true":
+        return None
+    if entry.get("Hidden", "false").strip().lower() == "true":
+        return None
+
+    name = entry.get("Name", "").strip()
+    exec_cmd = entry.get("Exec", "").strip()
+    if not name or not exec_cmd:
+        return None
+
+    raw_cats = entry.get("Categories", "")
+    cats = {c.strip() for c in raw_cats.split(";") if c.strip()}
+    icon = entry.get("Icon", "").strip()
+    terminal = entry.get("Terminal", "false").strip().lower() == "true"
+
+    return {
+        "id": desktop_id,
+        "name": name,
+        "exec": exec_cmd,
+        "icon": icon,
+        "terminal": terminal,
+        "categories": cats,
+        "path": str(path),
+    }
+
+
+def load_apps() -> list[dict]:
+    apps_by_id: dict[str, dict] = {}
+    for base in get_app_dirs():
+        for desktop_file in sorted(base.rglob("*.desktop")):
+            rel = desktop_file.relative_to(base)
+            desktop_id = "-".join(rel.parts)
+            if desktop_id in apps_by_id:
+                continue
+            parsed = parse_desktop_file(desktop_file, desktop_id)
+            if parsed is not None:
+                apps_by_id[desktop_id] = parsed
+
+    return sorted(apps_by_id.values(), key=lambda a: a["name"].lower())
+
+
+def classify_app(app: dict) -> str:
+    app_cats = app["categories"]
+    for cid, _label, _icon, tags in CATEGORIES:
+        if tags and (app_cats & tags):
+            return cid
+    return "other"
+
+
+def emit_row(text: str, icon: str = "", info: str = "") -> None:
+    meta: list[str] = []
+    if icon:
+        meta.append(f"icon\x1f{icon}")
+    if info:
+        meta.append(f"info\x1f{info}")
+    if meta:
+        sys.stdout.write(f"{text}\x00" + "\x1f".join(meta) + "\n")
+    else:
+        sys.stdout.write(f"{text}\n")
+
+
+def show_categories(apps: list[dict]) -> None:
+    sys.stdout.write("\x00prompt\x1f󰀻  Categories\n")
+    sys.stdout.write("\x00no-custom\x1ftrue\n")
+
+    buckets: dict[str, list[dict]] = {cid: [] for cid, *_ in CATEGORIES}
+    for app in apps:
+        buckets[classify_app(app)].append(app)
+
+    for cid, label, icon, _tags in CATEGORIES:
+        count = len(buckets[cid])
+        if count == 0:
+            continue
+        glyph = CATEGORY_GLYPHS.get(cid, "")
+        emit_row(f"{glyph}  {label} ({count})", icon=icon, info=f"cat:{cid}")
+
+    emit_row(f"{CATEGORY_GLYPHS['all']}  All Apps ({len(apps)})", icon="applications-all", info="cat:all")
+
+
+def show_category_apps(cat_id: str, apps: list[dict]) -> None:
+    if cat_id == "all":
+        title = "All Apps"
+        selected = apps
+    else:
+        label, _icon, _tags = CATEGORY_MAP.get(cat_id, ("Other", "applications-other", set()))
+        title = label
+        selected = [a for a in apps if classify_app(a) == cat_id]
+
+    glyph = CATEGORY_GLYPHS.get(cat_id, "󰀻")
+    sys.stdout.write(f"\x00prompt\x1f{glyph}  {title}\n")
+    sys.stdout.write("\x00no-custom\x1ftrue\n")
+
+    emit_row("← Back to Categories", icon="go-previous", info="back")
+    for app in selected:
+        emit_row(app["name"], icon=app["icon"], info=f"app:{app['path']}")
+
+
+def launch_app(desktop_path: str) -> None:
+    path = Path(desktop_path)
+    if not path.is_file():
+        return
+
+    detached = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "start_new_session": True,
+    }
+
+    gio = shutil.which("gio")
+    if gio:
+        subprocess.Popen([gio, "launch", str(path)], **detached)
+        return
+
+    app = parse_desktop_file(path, path.name)
+    if not app:
+        return
+
+    cleaned = FIELD_CODE_RE.sub("", app["exec"]).strip()
+    try:
+        argv = shlex.split(cleaned)
+    except ValueError:
+        return
+    if not argv:
+        return
+
+    if app["terminal"]:
+        terminal = os.environ.get("TERMINAL") or "kitty"
+        argv = [terminal, "-e", *argv]
+
+    subprocess.Popen(argv, **detached)
+
+
+def main() -> None:
+    info = os.environ.get("ROFI_INFO", "")
+    retv = os.environ.get("ROFI_RETV", "0")
+
+    if retv == "0" or not info or info == "back":
+        show_categories(load_apps())
+        return
+
+    if info.startswith("cat:"):
+        show_category_apps(info.removeprefix("cat:"), load_apps())
+        return
+
+    if info.startswith("app:"):
+        launch_app(info.removeprefix("app:"))
+        return
+
+    show_categories(load_apps())
+
+
+if __name__ == "__main__":
+    main()

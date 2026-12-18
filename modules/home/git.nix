@@ -1,17 +1,13 @@
 # =============================================================================
-#  Git Version Control Module (modules/home/git.nix)
+#  Git Configuration (modules/home/git.nix)
 # =============================================================================
-{
-  pkgs,
-  env,
-  ...
-}: {
+{settings, ...}: {
   programs.git = {
     enable = true;
     settings = {
       user = {
-        name = env.ghUsername;
-        email = env.ghEmail;
+        name = settings.system.ghUsername;
+        email = settings.system.ghEmail;
       };
       init.defaultBranch = "main";
       push.autoSetupRemote = true;

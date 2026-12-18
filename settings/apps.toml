@@ -1,0 +1,13 @@
+# =============================================================================
+#  Default Applications & MIME Handlers (settings/apps.toml)
+# =============================================================================
+
+terminal = "kitty"
+editor = "nvim"
+guiEditor = "codium"
+browser = "firefox-devedition"
+fileManager = "nemo"
+pdfViewer = "readest"
+videoPlayer = "mpv"
+audioPlayer = "vlc"
+imageViewer = "imv"

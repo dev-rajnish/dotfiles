@@ -1,0 +1,33 @@
+# =============================================================================
+#  System & Host Configuration (settings/system.toml)
+# =============================================================================
+
+# ⚙️ Host Platform, CPU & Garbage Collection
+system = "x86_64-linux"
+buildCores = 0          # 0 means uses all cores 
+autoGcOlderThan = "33d"
+
+# 👤 User & Host Identification
+username = "rsh"
+hostname = "nixos"
+dotfilesDir = "_me/nixos-config"
+
+# 💻 Hardware & Platform Profile
+deviceType = "laptop"
+gpuDriver = "amd"
+enableEarlyKms = false
+
+
+# 🌐 System Localization, Timezone & Keyboard
+timeZone = "Asia/Kolkata"
+defaultLocale = "en_US.UTF-8"
+regionLocale = "en_IN"
+keyboardLayout = "us"
+keyboardPath = ""
+
+# 🐙 Git & GitHub Credentials
+ghUsername = "dev-rajnish"
+ghEmail = "dev.rajnish@proton.me"
+
+# 🏷️ NixOS & Home Manager State Version
+stateVersion = "26.05"

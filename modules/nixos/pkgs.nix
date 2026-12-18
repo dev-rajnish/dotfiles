@@ -1,10 +1,7 @@
 # =============================================================================
-#  Host-Level Packages, Fonts & Dynamic Linker (modules/nixos/pkgs.nix)
+#  System Packages, Fonts & nix-ld (modules/nixos/pkgs.nix)
 # =============================================================================
 {pkgs, ...}: {
-  # ---------------------------------------------------------------------------
-  # 📦 System-Wide Core Packages
-  # ---------------------------------------------------------------------------
   environment.systemPackages = with pkgs; [
     curl
     wget
@@ -16,12 +13,8 @@
     xwayland-satellite
     starship
     zoxide
-    direnv
   ];
 
-  # ---------------------------------------------------------------------------
-  # 🔤 Fonts & Typography
-  # ---------------------------------------------------------------------------
   fonts = {
     fontconfig.enable = true;
     fontDir.enable = true;
@@ -33,9 +26,6 @@
     ];
   };
 
-  # ---------------------------------------------------------------------------
-  # 🔗 nix-ld Dynamic Linker Libraries for Unpatched Binaries
-  # ---------------------------------------------------------------------------
   programs.nix-ld = {
     enable = true;
     libraries = with pkgs; [

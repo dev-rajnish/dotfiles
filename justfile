@@ -1,29 +1,25 @@
 # =============================================================================
-#  NixOS & Home Manager Dotfiles Task Runner (justfile)
+#  NixOS & Home Manager Task Runner (justfile)
 # =============================================================================
 
-# Dynamically extract host and user variables from allsettings/system.toml
-hostname := `sed -n 's/^[[:space:]]*hostname[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' allsettings/system.toml 2>/dev/null | head -n 1`
-username := `sed -n 's/^[[:space:]]*username[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' allsettings/system.toml 2>/dev/null | head -n 1`
+hostname := `sed -n 's/^[[:space:]]*hostname[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' settings/system.toml 2>/dev/null | head -n 1`
+username := `sed -n 's/^[[:space:]]*username[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' settings/system.toml 2>/dev/null | head -n 1`
 
-# Default recipe: List available commands
 default:
     @just --list
 
-# Bootstrap fresh installation: render all templates directly into config/
+# Render all templates into config/
 bootstrap:
-    ./bin/sl-render
-    @echo "✔ System dotfiles rendered successfully"
-
+    ./bin/render-templates
+    @echo "✔ Config dotfiles rendered successfully"
 
 # -----------------------------------------------------------------------------
-# 📄 Template & Theme Management (Jinja Engine)
+# Templates & Themes
 # -----------------------------------------------------------------------------
 
-# Render all Jinja templates into config/
+# Render all MiniJinja templates into config/
 render:
-    ./bin/sl-render
-
+    ./bin/render-templates
 
 # Switch desktop theme interactively or by name (e.g. `just theme tokyo-night`)
 theme name="":
@@ -38,7 +34,7 @@ theme name="":
 themes:
     bin/theme-switcher --list
 
-# Cache and set active wallpaper image (e.g. `just wallpaper assets/wallpaper.jpg`)
+# Set active wallpaper image (e.g. `just wallpaper assets/wallpaper.jpg`)
 wallpaper image="":
     #!/usr/bin/env bash
     if [ -z "{{image}}" ]; then
@@ -47,70 +43,55 @@ wallpaper image="":
         bin/wallpaper "{{image}}"
     fi
 
-
 # -----------------------------------------------------------------------------
-# ❄️ NixOS System Management
+# NixOS System
 # -----------------------------------------------------------------------------
 
-# Rebuild and switch to the new NixOS system configuration
-switch:
+switch: render
     sudo nixos-rebuild switch --flake .#{{hostname}}
 
-# Test configuration without adding to bootloader menu
-test:
+test: render
     sudo nixos-rebuild test --flake .#{{hostname}}
 
-# Build configuration and set as default in bootloader (without switching now)
 boot:
     sudo nixos-rebuild boot --flake .#{{hostname}}
 
-# Build NixOS system toplevel without switching (produces ./result)
 build:
     nix build .#nixosConfigurations.{{hostname}}.config.system.build.toplevel
 
-# Preview package and closure differences between current system and new build
 diff:
-    @echo "🔍 Building NixOS toplevel and calculating closure diff..."
+    @echo "Building NixOS toplevel and calculating closure diff..."
     @nix build .#nixosConfigurations.{{hostname}}.config.system.build.toplevel --no-link
     @nix store diff-closures /run/current-system $(nix path-info .#nixosConfigurations.{{hostname}}.config.system.build.toplevel)
 
-# Build a QEMU VM runner for testing the configuration
 vm:
     nixos-rebuild build-vm --flake .#{{hostname}}
 
-
 # -----------------------------------------------------------------------------
-# 🏠 Home Manager Management
+# Home Manager
 # -----------------------------------------------------------------------------
 
-# Switch to the standalone Home Manager configuration (pre-rendering templates)
 home: render
     home-manager switch --flake .#{{username}}
 
-# Build Home Manager activation package without switching
 home-build:
     nix build .#homeConfigurations.{{username}}.activationPackage
 
-# Rebuild both NixOS system and Home Manager configurations (pre-rendering templates)
 sync: render
     sudo nixos-rebuild switch --flake .#{{hostname}}
     home-manager switch --flake .#{{username}}
 
-
 # -----------------------------------------------------------------------------
-# 🛠️ Flake & Code Quality
+# Formatting & Checks
 # -----------------------------------------------------------------------------
 
-# Format all Nix, Lua, Shell, Fish, and TOML files using treefmt
 fmt:
     nix fmt
 
-# Run allsettings TOML syntax validation and flake check
 check:
-    python3 -c "import tomllib, glob; [tomllib.load(open(f, 'rb')) for f in glob.glob('allsettings/*.toml')]; print('✔ All allsettings TOML tokens valid')"
+    python3 -c "import tomllib, glob; [tomllib.load(open(f, 'rb')) for f in glob.glob('settings/*.toml')]; print('✔ All settings TOML files valid')"
     nix flake check
 
-# Update all flake inputs or a specific input (e.g., `just update nixpkgs`)
 update input="":
     #!/usr/bin/env bash
     if [ -z "{{input}}" ]; then
@@ -119,25 +100,43 @@ update input="":
         nix flake update {{input}}
     fi
 
-# Clean up build artifacts, GC roots, and result symlinks
 clean:
     rm -rf result result-*
     echo "✔ Temporary build artifacts and result links cleaned"
 
-# Run Nix garbage collection and optimize the /nix/store
 gc:
     nix-collect-garbage --delete-older-than 7d
     nix store optimise
-    echo "✔ Nix store garbage collected and hard-links optimized"
+    echo "✔ Nix store garbage collected and optimized"
 
-# Prune broken legacy symlinks in ~/.config
 clean-symlinks:
     find ~/.config -xtype l -delete
     @echo "✔ Pruned broken symlinks from ~/.config"
 
-# Prune stale Home Manager backup files and directories in ~/.config
 clean-backups:
     find ~/.config -maxdepth 1 \( -name "*.hm.backup-*" -o -name "*.backup" -o -name "*-bak" \) -exec rm -rf {} +
     @echo "✔ Cleaned stale backup files from ~/.config"
 
+# -----------------------------------------------------------------------------
+# Quick Edit & Validation
+# -----------------------------------------------------------------------------
 
+edit target="":
+    #!/usr/bin/env bash
+    ED="${EDITOR:-nvim}"
+    case "{{target}}" in
+        apps|app)       $ED settings/apps.toml && ./bin/render-templates ;;
+        keys|keybinds)  $ED settings/keybinds.toml && ./bin/render-templates ;;
+        theme|colors)   $ED settings/theme.toml && ./bin/render-templates --theme ;;
+        ui|font|fonts)  $ED settings/ui.toml && ./bin/render-templates --appearance ;;
+        features|feat)  $ED settings/features.toml ;;
+        sys|system)     $ED settings/system.toml ;;
+        env)            $ED settings/env.toml && ./bin/render-templates --shell ;;
+        path|paths)     $ED settings/path.toml && ./bin/render-templates --shell ;;
+        alias|aliases)  $ED settings/alias.toml && ./bin/render-templates --shell ;;
+        layout)         $ED settings/layout-and-window.toml && ./bin/render-templates --appearance ;;
+        *)              $ED settings/ ;;
+    esac
+
+validate-niri:
+    niri validate --config config/niri/config.kdl

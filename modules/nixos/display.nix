@@ -1,29 +1,34 @@
 # =============================================================================
-#  Display Managers & Desktop Environments Module (modules/nixos/display.nix)
-#  Driven by allsettings/features.toml (displayManager, desktopEnvironment)
+#  Display Manager & Optional Desktop Environments (modules/nixos/display.nix)
+#  Driven by settings/features.toml
 # =============================================================================
 {
   config,
   lib,
   pkgs,
-  env,
+  settings,
   ...
 }: let
-  dm = env.displayManager or "tuigreet";
+  features = settings.features;
+  dm = features.displayManager or "tuigreet";
   isTuigreet = dm == "tuigreet";
   isLy = dm == "ly";
   isGdm = dm == "gdm";
 
-  de = env.desktopEnvironment or "none";
-  enableBudgie = de == "budgie" || (env.enableBudgie or false);
-  enableXfce = de == "xfce" || (env.enableXfce or false);
+  de = features.desktopEnvironment or "none";
+  enableBudgie = de == "budgie" || (features.enableBudgie or false);
+  enableXfce = de == "xfce" || (features.enableXfce or false);
 
-  enableAutoLogin = env.enableAutoLogin or false;
-  username = env.username;
+  enableAutoLogin = features.enableAutoLogin or false;
+  username = settings.system.username;
+
+  niriQuiet = pkgs.writeShellScript "niri-session-quiet" ''
+    exec ${pkgs.niri}/bin/niri-session >/dev/null 2>&1
+  '';
 
   tuigreetArgs = lib.cli.toCommandLineShellGNU {} {
     sessions = "${config.services.displayManager.sessionData.desktops}/share/wayland-sessions:${config.services.displayManager.sessionData.desktops}/share/xsessions";
-    cmd = "${pkgs.niri}/bin/niri-session";
+    cmd = "${niriQuiet}";
     time = true;
     time-format = "%I:%M %p | %A, %d %B %Y";
     user-menu = true;
@@ -41,19 +46,16 @@
     power-reboot = "systemctl reboot";
   };
 in {
-  # ---------------------------------------------------------------------------
-  # 🖥️ Tuigreet Minimalist Terminal Greeter on Greetd (Default)
-  # ---------------------------------------------------------------------------
   services.seatd.enable = isTuigreet;
 
   services.greetd = lib.mkIf isTuigreet {
     enable = true;
     settings = {
+      terminal.vt = 1;
       initial_session = lib.mkIf enableAutoLogin {
-        command = "${pkgs.niri}/bin/niri-session";
+        command = "${niriQuiet}";
         user = username;
       };
-
       default_session = {
         command = "${lib.getExe pkgs.tuigreet} ${tuigreetArgs}";
         user = "greeter";
@@ -71,9 +73,6 @@ in {
     TTYVTDisallocate = true;
   };
 
-  # ---------------------------------------------------------------------------
-  # 🖥️ Ly Console Display Manager
-  # ---------------------------------------------------------------------------
   services.displayManager = lib.mkIf (isLy || isGdm) {
     ly = lib.mkIf isLy {
       enable = true;
@@ -100,14 +99,9 @@ in {
     defaultSession = "niri";
   };
 
-  # ---------------------------------------------------------------------------
-  # 🌸 Optional Desktop Environments (Budgie / XFCE)
-  # ---------------------------------------------------------------------------
   services.desktopManager.budgie = lib.mkIf enableBudgie {
     enable = true;
-    extraPlugins = with pkgs; [
-      budgie-analogue-clock-applet
-    ];
+    extraPlugins = with pkgs; [budgie-analogue-clock-applet];
   };
 
   services.xserver = lib.mkIf enableXfce {

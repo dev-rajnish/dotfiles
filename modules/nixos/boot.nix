@@ -1,33 +1,32 @@
-{
-  lib,
-  pkgs,
-  config,
-  env,
-  ...
-}: {
-  # ---------------------------------------------------------------------------
-  # 🚀 Bootloader & Kernel Configuration
-  # ---------------------------------------------------------------------------
+# =============================================================================
+#  Boot, Kernel, Swap & RAM Logs (modules/nixos/boot.nix)
+# =============================================================================
+{pkgs, ...}: {
   boot = {
     loader = {
       systemd-boot.enable = true;
-      timeout = 1; # Set to 0s for fast boot (hold Space on power-on for menu)
+      timeout = 1;
       efi.canTouchEfiVariables = true;
     };
     kernelModules = [];
+    consoleLogLevel = 3;
     kernelParams = [
-      "systemd.swap=0" # Prevent systemd from auto-activating physical SSD swap partitions
+      "quiet"
+      "loglevel=3"
+      "udev.log_level=3"
+      "rd.systemd.show_status=auto"
+      "vt.global_cursor_default=0"
+      "systemd.swap=0"
     ];
     kernelPackages = pkgs.linuxPackages_latest;
     kernel.sysctl = {
-      # ⚡ SSD Write Endurance Optimizations (Balanced 60-Second Writeback & RAM Cache)
-      "vm.dirty_writeback_centisecs" = 6000; # 60 seconds
-      "vm.dirty_expire_centisecs" = 6000; # 60 seconds
-      "vm.vfs_cache_pressure" = 20; # Keep directory/inode cache in RAM
-      "vm.dirty_background_ratio" = 15; # Flush to disk only when dirty memory > 15%
-      "vm.dirty_ratio" = 30; # Hard limit 30% dirty memory
-      "vm.swappiness" = 180; # Use fast compressed ZRAM swap in RAM
-      "vm.laptop_mode" = 5; # Delay disk writes until read/sync occurs
+      "vm.dirty_writeback_centisecs" = 6000;
+      "vm.dirty_expire_centisecs" = 6000;
+      "vm.vfs_cache_pressure" = 20;
+      "vm.dirty_background_ratio" = 15;
+      "vm.dirty_ratio" = 30;
+      "vm.swappiness" = 180;
+      "vm.laptop_mode" = 5;
     };
     tmp = {
       tmpfsHugeMemoryPages = "always";
@@ -35,18 +34,12 @@
     };
   };
 
-  # ---------------------------------------------------------------------------
-  # 🖥️ Linux Virtual Console / TTY Typography
-  # ---------------------------------------------------------------------------
   console = {
     enable = true;
     packages = [pkgs.terminus_font];
-    font = "ter-v32n"; # Large HiDPI Terminus bitmap font for crisp early boot console
+    font = "ter-v32n";
   };
 
-  # ---------------------------------------------------------------------------
-  # ⚡ ZRAM Memory Swap Compression (100% in RAM, Zero SSD Swap Writes)
-  # ---------------------------------------------------------------------------
   zramSwap = {
     enable = true;
     algorithm = "zstd";
@@ -54,9 +47,7 @@
     priority = 100;
   };
 
-  # ---------------------------------------------------------------------------
-  # 💾 In-Memory Crash Core Dumps (Tmpfs in RAM - Zero SSD Writes)
-  # ---------------------------------------------------------------------------
+  # Store crash dumps and logs in RAM to reduce SSD writes
   systemd.coredump = {
     enable = true;
     settings.Coredump = {
@@ -71,129 +62,34 @@
   fileSystems."/var/lib/systemd/coredump" = {
     device = "tmpfs";
     fsType = "tmpfs";
-    options = [
-      "mode=0755"
-      "size=500M"
-      "x-gvfs-hide"
-    ];
+    options = ["mode=0755" "size=500M" "x-gvfs-hide"];
     neededForBoot = false;
   };
 
-  # ---------------------------------------------------------------------------
-  # 📜 System Logs in RAM (100M Tmpfs - Zero SSD Wear)
-  # ---------------------------------------------------------------------------
   fileSystems."/var/log" = {
     device = "tmpfs";
     fsType = "tmpfs";
-    options = [
-      "mode=0755"
-      "size=100M"
-      "x-gvfs-hide"
-    ];
+    options = ["mode=0755" "size=100M" "x-gvfs-hide"];
     neededForBoot = false;
   };
 
-  # ---------------------------------------------------------------------------
-  # 🎯 Realtime Privileges (rtkit)
-  # ---------------------------------------------------------------------------
-  security.rtkit.enable = true;
-
-  # ---------------------------------------------------------------------------
-  # 🧰 Hardware Services & Display Server
-  # ---------------------------------------------------------------------------
-  services = {
-    # Libinput touchpad & pointer driver
-    libinput.enable = true;
-
-    # XServer keyboard layout (when used)
-    xserver = {
-      enable = false;
-      xkb = {
-        layout = env.keyboardLayout;
-        variant = "";
-      };
-    };
-
-    # SSD TRIM automation
-    fstrim.enable = true;
-
-    # Removable drive auto-mounting
-    udisks2 = {
-      enable = true;
-      mountOnMedia = true;
-    };
-
-    # Udev rule for ADB access on Android devices
-    udev.extraRules = ''SUBSYSTEM=="usb", ATTR{idVendor}=="2717", MODE="0666", GROUP="adbusers"'';
-
-    # Power Management & Dynamic Profiles
-    upower.enable = true;
-    power-profiles-daemon.enable = true;
-
-    # -------------------------------------------------------------------------
-    # 🎵 PipeWire Low-Latency Audio Server
-    # -------------------------------------------------------------------------
-    pulseaudio.enable = false;
-    pipewire = {
-      enable = true;
-      alsa = {
-        enable = true;
-        support32Bit = true;
-      };
-      pulse.enable = true;
-      wireplumber = {
-        enable = true;
-        extraConfig = {
-          "10-disable-suspension" = {
-            "monitor.alsa.rules" = [
-              {
-                matches = [
-                  {
-                    "node.name" = "~alsa_input.*";
-                  }
-                  {
-                    "node.name" = "~alsa_output.*";
-                  }
-                ];
-                actions = {
-                  update-props = {
-                    "session.suspend-timeout-seconds" = 0;
-                  };
-                };
-              }
-            ];
-          };
-        };
-      };
-    };
-
-    # 📝 System Journal Limits (In-Memory Volatile Storage - Zero SSD Log Wear)
-    journald.settings.Journal = {
-      Storage = "volatile";
-      RuntimeMaxUse = "32M";
-      RateLimitIntervalSec = "30s";
-      RateLimitBurst = 1000;
-    };
+  services.journald.settings.Journal = {
+    Storage = "volatile";
+    RuntimeMaxUse = "32M";
+    RateLimitIntervalSec = "30s";
+    RateLimitBurst = 1000;
   };
 
-  # ---------------------------------------------------------------------------
-  # ⏱️ Systemd Backlight & Fast Shutdown Timeouts
-  # ---------------------------------------------------------------------------
   systemd.services."systemd-backlight@".enable = false;
   systemd.settings.Manager = {
     DefaultTimeoutStopSec = "2s";
   };
 
-  # ---------------------------------------------------------------------------
-  # 🔄 Flush In-Memory Journal to SSD Only on Shutdown / Reboot (Zero Runtime Writes)
-  # ---------------------------------------------------------------------------
   systemd.services."journal-flush-on-shutdown" = {
-    description = "Flush In-Memory Journal Logs to SSD on Shutdown";
+    description = "Flush in-memory journal logs to SSD on shutdown";
     wantedBy = ["multi-user.target"];
     after = ["systemd-journald.service"];
-    unitConfig = {
-      DefaultDependencies = "no";
-    };
+    unitConfig.DefaultDependencies = "no";
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;

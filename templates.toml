@@ -1,0 +1,83 @@
+# =============================================================================
+#  Template Renderer Configuration (templates.toml)
+#  Maps templates/ sources to generated files in config/
+# =============================================================================
+
+[paths]
+templates_dir = "templates"
+config_dir = "config"
+themes_dir = "themes"
+settings_dirs = ["settings"]
+
+# =============================================================================
+#  Application Template Mappings ([[appname]] -> tmpl, dest)
+# =============================================================================
+
+[[niri]]
+tmpl = "appearance.kdl"
+dest = "generated-appearance.kdl"
+
+[[niri]]
+tmpl = "colors.kdl"
+dest = "generated-colors.kdl"
+
+[[niri]]
+tmpl = "keybinds.kdl"
+dest = "generated-keybinds.kdl"
+
+[[kitty]]
+tmpl = "appearance.conf"
+dest = "generated-appearance.conf"
+
+[[kitty]]
+tmpl = "colors.conf"
+dest = "generated-colors.conf"
+
+[[fuzzel]]
+tmpl = "appearance.ini"
+dest = "generated-appearance.ini"
+
+[[fuzzel]]
+tmpl = "colors.ini"
+dest = "generated-colors.ini"
+
+[[rofi]]
+tmpl = "appearance.rasi"
+dest = "generated-appearance.rasi"
+
+[[rofi]]
+tmpl = "colors.rasi"
+dest = "generated-colors.rasi"
+
+[[handlr]]
+tmpl = "handlr.toml"
+dest = "handlr.toml"
+
+[[mappings]]
+app = ""
+tmpl = "mimeapps.list"
+dest = "mimeapps.list"
+
+[[wayle]]
+tmpl = "appearance.toml"
+dest = "generated-appearance.toml"
+
+[[wayle]]
+tmpl = "colors.toml"
+dest = "generated-colors.toml"
+
+[[swaylock]]
+tmpl = "config"
+dest = "config"
+
+[[fish]]
+tmpl = "aliases.fish"
+dest = "conf.d/generated-aliases.fish"
+
+[[fish]]
+tmpl = "paths.fish"
+dest = "conf.d/generated-paths.fish"
+
+[[fish]]
+tmpl = "env.fish"
+dest = "conf.d/generated-env.fish"

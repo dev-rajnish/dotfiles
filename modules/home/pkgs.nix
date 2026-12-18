@@ -1,18 +1,38 @@
 # =============================================================================
-#  Home Manager Categorized Packages Module (home/pkgs.nix)
-#  Single Source of Truth for User CLI & GUI Packages
-#  Toggle individual categories with `enable = true / false`.
+#  User Packages (modules/home/pkgs.nix)
+#  Custom apps (`helium`, `plain-app`) come from the `xrsh-nixpkgs` overlay.
 # =============================================================================
 {
   pkgs,
   lib,
-  env,
+  settings,
   ...
 }: let
-  categories = {
-    cliCore = {
+  features = settings.features;
+
+  # Helper scripts from ./bin installed onto PATH
+  configScripts = pkgs.runCommandLocal "config-scripts" {} ''
+    mkdir -p $out/bin
+    cp -a ${../../bin}/* $out/bin/
+    chmod +x $out/bin/*
+  '';
+
+  # Toggle any group with `enable = true / false`
+  packageGroups = {
+    custom = {
       enable = true;
-      pkgs = with pkgs; [
+      packages = with pkgs; [
+        configScripts
+        dconf
+        helium # from xrsh-nixpkgs
+        plain-app # from xrsh-nixpkgs
+      ];
+    };
+
+    editorAndShell = {
+      enable = true;
+      packages = with pkgs; [
+        fish
         neovim
         yazi
         fd
@@ -21,9 +41,37 @@
       ];
     };
 
-    cliMonitoring = {
-      enable = env.enableMonitoring or true;
-      pkgs = with pkgs; [
+    fileAndCliTools = {
+      enable = true;
+      packages = with pkgs; [
+        bat
+        choose
+        entr
+        eza
+        file
+        libsecret
+        minijinja
+        ripgrep
+        rsync
+        sd
+        stow
+        tldr
+      ];
+    };
+
+    archives = {
+      enable = true;
+      packages = with pkgs; [
+        ouch
+        p7zip
+        unrar
+        zip
+      ];
+    };
+
+    monitoring = {
+      enable = features.enableMonitoring or true;
+      packages = with pkgs; [
         alsa-utils
         btop
         duf
@@ -44,44 +92,9 @@
       ];
     };
 
-    cliFileOps = {
-      enable = true;
-      pkgs = with pkgs; [
-        bat
-        choose
-        eza
-        file
-        libsecret
-        minijinja
-        ripgrep
-        rsync
-        sd
-        stow
-        tldr
-        entr
-      ];
-    };
-
-    cliArchive = {
-      enable = true;
-      pkgs = with pkgs; [
-        ouch
-        p7zip
-        unrar
-        zip
-      ];
-    };
-
-    cliShells = {
-      enable = true;
-      pkgs = with pkgs; [
-        fish
-      ];
-    };
-
-    cliVisuals = {
-      enable = env.enableVisuals or true;
-      pkgs = with pkgs; [
+    visuals = {
+      enable = features.enableVisuals or true;
+      packages = with pkgs; [
         cava
         cbonsai
         cmatrix
@@ -90,57 +103,37 @@
       ];
     };
 
-    cliMedia = {
+    mediaAndDocs = {
       enable = true;
-      pkgs = with pkgs; [
+      packages = with pkgs; [
         gpu-screen-recorder
         imv
+        mpv
+        pwvucontrol
+        readest
+        zathura
       ];
     };
 
-    cliHardware = {
+    hardware = {
       enable = true;
-      pkgs = with pkgs; [
+      packages = with pkgs; [
         android-tools
-      ];
-    };
-
-    # Managed via modules/home/browser.nix
-    guiBrowsers = {
-      enable = false;
-      pkgs = with pkgs; [
-        google-chrome
       ];
     };
 
     guiEditors = {
       enable = true;
-      pkgs = with pkgs; [
+      packages = with pkgs; [
         vscodium-fhs
         antigravity-ide-fhs
         zed-editor-fhs
       ];
     };
 
-    guiMedia = {
+    desktopUtils = {
       enable = true;
-      pkgs = with pkgs; [
-        mpv
-        pwvucontrol
-      ];
-    };
-
-    guiDocuments = {
-      enable = true;
-      pkgs = with pkgs; [
-        readest
-        zathura
-      ];
-    };
-
-    guiDesktopUtils = {
-      enable = true;
-      pkgs = with pkgs; [
+      packages = with pkgs; [
         kitty
         handlr-regex
         nwg-displays
@@ -158,10 +151,11 @@
 
     windowManager = {
       enable = true;
-      pkgs = with pkgs; [
+      packages = with pkgs; [
         nirius
         wlr-randr
         fuzzel
+        rofi
         mpvpaper
         wbg
         waypaper
@@ -182,9 +176,9 @@
       ];
     };
 
-    programmingLang = {
-      enable = env.enableProgrammingLang or true;
-      pkgs = with pkgs; [
+    programmingLanguages = {
+      enable = features.enableProgrammingLang or true;
+      packages = with pkgs; [
         python3
         python3Packages.pip
         python3Packages.virtualenv
@@ -209,9 +203,9 @@
       ];
     };
 
-    devPkg = {
-      enable = env.enableDevPkg or true;
-      pkgs = with pkgs; [
+    devTools = {
+      enable = features.enableDevPkg or true;
+      packages = with pkgs; [
         gh
         delta
         difftastic
@@ -233,7 +227,7 @@
 
     fhsEnv = {
       enable = true;
-      pkgs = [
+      packages = [
         (pkgs.buildFHSEnv {
           name = "fhs-env";
           targetPkgs = pkgs:
@@ -258,16 +252,13 @@
       ];
     };
   };
-
-  enabledPackages = lib.flatten (
-    builtins.map
-    (cat:
-      if cat.enable
-      then cat.pkgs
-      else [])
-    (builtins.attrValues categories)
-  );
 in {
-  home.packages = enabledPackages;
+  home.packages = lib.concatMap (
+    group:
+      if group.enable
+      then group.packages
+      else []
+  ) (builtins.attrValues packageGroups);
+
   home.sessionPath = ["$HOME/.local/bin"];
 }

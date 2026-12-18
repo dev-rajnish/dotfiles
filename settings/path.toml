@@ -1,0 +1,13 @@
+# =============================================================================
+#  Shell Binary Search Paths (settings/path.toml)
+# =============================================================================
+
+paths = [
+  "~/.local/bin",
+  "~/.cargo/bin",
+  "~/_me/nixos-config/bin",
+  "~/.nix-profile/bin",
+  "/etc/profiles/per-user/rsh/bin",
+  "~/agy-conv",
+  "/dev/shm/x86_64-unknown-linux-musl/release",
+]

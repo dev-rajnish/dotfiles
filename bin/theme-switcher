@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Shoelace Python Theme Switcher (theme-switcher)
-Selects theme from themes/*.toml, updates allsettings/theme.toml, & renders theme templates.
+Theme Switcher (bin/theme-switcher)
+Selects theme from themes/*.toml, updates settings/theme.toml, & renders theme templates.
 """
 
 import argparse
@@ -20,29 +20,24 @@ except ImportError:
 
 def get_root_dir() -> Path:
     """Finds the root directory of the dotfiles repository."""
-    env_dir = os.environ.get("SHOELACE_DIR") or os.environ.get("DOTFILES_DIR")
+    env_dir = os.environ.get("NIXOS_CONFIG_DIR")
     if env_dir:
         return Path(env_dir).expanduser().resolve()
 
     script_path = Path(__file__).resolve()
     potential_root = script_path.parents[1]
-    if (potential_root / "shoelace.toml").exists() or (potential_root / "themes").exists():
+    if (potential_root / "templates.toml").exists() or (potential_root / "themes").exists():
         return potential_root
 
     cwd = Path.cwd()
-    if (cwd / "shoelace.toml").exists() or (cwd / "themes").exists():
+    if (cwd / "templates.toml").exists() or (cwd / "themes").exists():
         return cwd
 
-    for fallback in [
-        Path.home() / "shoelace",
-        Path.home() / "_sl",
-        Path.home() / "sl",
-        Path.home() / ".config" / "shoelace",
-    ]:
-        if (fallback / "shoelace.toml").exists():
-            return fallback.resolve()
+    fallback = Path.home() / "_me" / "nixos-config"
+    if (fallback / "templates.toml").exists():
+        return fallback.resolve()
 
-    return script_path.parent.parent
+    return potential_root
 
 
 
@@ -67,7 +62,7 @@ def get_available_themes(themes_dir: Path) -> list[dict]:
 
 
 def apply_theme(theme_query: str, root_dir: Path) -> bool:
-    """Applies a theme by updating allsettings/theme.toml and invoking sl-render --theme."""
+    """Applies a theme by updating settings/theme.toml and invoking render-templates --theme."""
     themes_dir = root_dir / "themes"
     themes = get_available_themes(themes_dir)
 
@@ -112,7 +107,7 @@ def apply_theme(theme_query: str, root_dir: Path) -> bool:
 
     toml_lines = [
         "# =============================================================================",
-        "#  Theme, Palette & Color Tokens (allsettings/theme.toml)",
+        "#  Theme, Palette & Color Settings (settings/theme.toml)",
         "#  Auto-managed by theme-switcher",
         "# =============================================================================",
         "",
@@ -205,17 +200,17 @@ def apply_theme(theme_query: str, root_dir: Path) -> bool:
         "",
     ]
 
-    target_file = root_dir / "allsettings" / "theme.toml"
+    target_file = root_dir / "settings" / "theme.toml"
     target_file.parent.mkdir(parents=True, exist_ok=True)
     with open(target_file, "w", encoding="utf-8") as f:
         f.write("\n".join(toml_lines))
 
     print(f"\033[1;32m✔ Applied theme:\033[0m \033[1m{display_name}\033[0m ({polarity})")
 
-    # Run sl-render to compile theme color templates
-    sl_render_script = root_dir / "bin" / "sl-render"
-    if sl_render_script.exists():
-        subprocess.run([str(sl_render_script), "--theme"], check=False)
+    # Render theme color templates
+    render_script = root_dir / "bin" / "render-templates"
+    if render_script.exists():
+        subprocess.run([str(render_script), "--theme"], check=False)
 
     # Reload desktop applications
     subprocess.run(["pkill", "-SIGUSR1", "kitty"], check=False, stderr=subprocess.DEVNULL)
@@ -230,8 +225,8 @@ def apply_theme(theme_query: str, root_dir: Path) -> bool:
     return True
 
 
-def run_fuzzel_menu(root_dir: Path):
-    """Launches fuzzel dmenu to interactively pick a theme."""
+def run_launcher_menu(root_dir: Path):
+    """Launches rofi (or fuzzel fallback) in dmenu mode to pick a theme."""
     themes_dir = root_dir / "themes"
     themes = get_available_themes(themes_dir)
 
@@ -249,16 +244,21 @@ def run_fuzzel_menu(root_dir: Path):
         menu_lines.append(label)
         name_map[label] = name
 
+    rofi_cmd = shutil.which("rofi")
     fuzzel_cmd = shutil.which("fuzzel")
-    if not fuzzel_cmd:
-        print("fuzzel not installed, listing themes instead:")
+    if rofi_cmd:
+        cmd = [rofi_cmd, "-dmenu", "-p", "🎨 Theme: "]
+    elif fuzzel_cmd:
+        cmd = [fuzzel_cmd, "--dmenu", "--prompt", "🎨 Theme: "]
+    else:
+        print("No launcher (rofi/fuzzel) installed, listing themes instead:")
         for t in themes:
             print(f"  • {t.get('name')}")
         return
 
     try:
         proc = subprocess.Popen(
-            [fuzzel_cmd, "--dmenu", "--prompt", "🎨 Theme: "],
+            cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -272,7 +272,7 @@ def run_fuzzel_menu(root_dir: Path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Shoelace Python Theme Switcher")
+    parser = argparse.ArgumentParser(description="Desktop Theme Switcher")
     parser.add_argument("-l", "--list", action="store_true", help="List all available themes")
     parser.add_argument("-s", "--set", dest="theme_name", help="Set and apply a theme by name")
     parser.add_argument("theme_positional", nargs="?", help="Theme name to apply (positional)")
@@ -296,7 +296,7 @@ def main():
     if target:
         apply_theme(target, root_dir)
     else:
-        run_fuzzel_menu(root_dir)
+        run_launcher_menu(root_dir)
 
 
 if __name__ == "__main__":

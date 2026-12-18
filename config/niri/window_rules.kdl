@@ -60,12 +60,25 @@ window-rule {
     open-on-workspace "terminal"
 }
 
-// Neovim -> Workspace 3 (editor)
+// Code Editors -> Workspace 3 (editor)
 window-rule {
     match app-id="nvim"
     match app-id="neovim"
     match app-id="neovide"
+    match app-id="codium"
+    match app-id="vscodium"
+    match app-id="code"
+    match app-id="zed"
+    match app-id="antigravity"
     match title=r#"(?i)nvim"#
 
     open-on-workspace "editor"
+}
+
+// Layer Shell Rules
+layer-rule {
+    match namespace="^launcher$"
+    shadow {
+        on
+    }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Shoelace Power & Session Menu (power-menu)
-#  Fast Wayland session manager using Fuzzel
+#  Power & Session Menu (bin/power-menu)
+#  Uses Rofi (falls back to Fuzzel if Rofi is unavailable)
 # =============================================================================
 set -euo pipefail
 
@@ -37,7 +37,11 @@ action_uefi() {
 show_menu() {
     local options="  Lock\n󰍃  Logout\n󰤄  Suspend\n󰒲  Hibernate\n󰑐  Reboot\n󰐥  Shutdown\n󰌢  UEFI Firmware Setup\n  Cancel"
     local choice
-    choice=$(printf "%b" "$options" | fuzzel --dmenu --prompt "⏻  Power: " 2>/dev/null || true)
+    if command -v rofi >/dev/null 2>&1; then
+        choice=$(printf "%b" "$options" | rofi -dmenu -p "⏻  Power: " 2>/dev/null || true)
+    else
+        choice=$(printf "%b" "$options" | fuzzel --dmenu --prompt "⏻  Power: " 2>/dev/null || true)
+    fi
 
     case "$choice" in
         *"Lock"*) action_lock ;;

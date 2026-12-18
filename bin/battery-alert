@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# =============================================================================
+# Battery Alert Daemon
+# Notifies when the charger is unplugged and battery drops below 10%,
+# triggering a notification on every 1% drop.
+# =============================================================================
+
+set -euo pipefail
+
+# --- Configuration ---
+THRESHOLD=10          # Alert threshold percentage (alert when capacity < THRESHOLD)
+CHECK_INTERVAL=10     # Interval between checks in seconds
+ENABLE_SOUND=true     # Set to true to play an alert sound or terminal bell
+
+# --- Find Battery ---
+BAT_DIR=""
+for b in /sys/class/power_supply/BAT*; do
+    if [[ -d "$b" ]]; then
+        BAT_DIR="$b"
+        break
+    fi
+done
+
+if [[ -z "$BAT_DIR" ]]; then
+    echo "Error: No battery found in /sys/class/power_supply/" >&2
+    exit 1
+fi
+
+echo "Monitoring battery at: $BAT_DIR (threshold: <${THRESHOLD}%, interval: ${CHECK_INTERVAL}s)"
+
+# State tracking: holds the last capacity level we alerted for
+last_alerted_capacity=""
+
+play_alert_sound() {
+    if [[ "$ENABLE_SOUND" != "true" ]]; then
+        return
+    fi
+
+    local sound_file="/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"
+    if [[ -f "$sound_file" ]] && command -v pw-play &>/dev/null; then
+        pw-play "$sound_file" &>/dev/null &
+    elif [[ -f "$sound_file" ]] && command -v paplay &>/dev/null; then
+        paplay "$sound_file" &>/dev/null &
+    elif command -v aplay &>/dev/null && [[ -f /usr/share/sounds/alsa/Front_Center.wav ]]; then
+        aplay -q /usr/share/sounds/alsa/Front_Center.wav &>/dev/null &
+    else
+        printf '\a' 2>/dev/null || true
+    fi
+}
+
+send_alert() {
+    local cap="$1"
+
+    notify-send \
+        -u critical \
+        -t 8000 \
+        -i battery-caution \
+        -a "Battery Monitor" \
+        "⚠️ Battery Critical: ${cap}%" \
+        "Charger is unplugged! Battery dropped to ${cap}%. Please connect your charger immediately."
+
+    play_alert_sound
+}
+
+# --- Main Monitoring Loop ---
+while true; do
+    if [[ -f "$BAT_DIR/status" && -f "$BAT_DIR/capacity" ]]; then
+        status=$(< "$BAT_DIR/status")
+        capacity=$(< "$BAT_DIR/capacity")
+
+        if [[ "$status" == "Discharging" ]]; then
+            if (( capacity < THRESHOLD )); then
+                # If we haven't alerted yet in this discharge cycle, or if capacity dropped
+                if [[ -z "$last_alerted_capacity" || "$capacity" -lt "$last_alerted_capacity" ]]; then
+                    send_alert "$capacity"
+                    last_alerted_capacity="$capacity"
+                fi
+            else
+                # Reset if battery is still above threshold
+                last_alerted_capacity=""
+            fi
+        else
+            # Charger is plugged in (Charging, Full, or Not charging)
+            if [[ -n "$last_alerted_capacity" ]]; then
+                # Reset tracking so future drops trigger alerts anew
+                last_alerted_capacity=""
+            fi
+        fi
+    fi
+
+    sleep "$CHECK_INTERVAL"
+done

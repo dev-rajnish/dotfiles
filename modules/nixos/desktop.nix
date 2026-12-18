@@ -1,27 +1,18 @@
 # =============================================================================
-#  Desktop Integration & Services Module (modules/nixos/desktop.nix)
-#  Manages core desktop services, Polkit security rules, and XDG portals
+#  Desktop Services, Polkit, Keyring & Portals (modules/nixos/desktop.nix)
 # =============================================================================
 {
-  config,
   lib,
   pkgs,
+  settings,
   ...
-}: {
-  # ---------------------------------------------------------------------------
-  # 🌐 Core Desktop Services (Niri, Thunar, GVFS, Flatpak, Direnv)
-  # ---------------------------------------------------------------------------
-  environment.variables = {
-    MAN_DISABLE_CACHE = 1;
-  };
-
+}: let
+  dm = settings.features.displayManager or "tuigreet";
+in {
   environment.systemPackages = with pkgs; [
-    shoelace-bin
     xdg-utils
     polkit_gnome
     gnome-keyring
-    libsecret
-    seahorse
     gcr_4
   ];
 
@@ -47,61 +38,56 @@
   services.envfs.enable = true;
   services.tumbler.enable = true;
 
-  # ---------------------------------------------------------------------------
-  # 🛡️ Polkit Security Rules & GNOME Keyring Integration
-  # ---------------------------------------------------------------------------
-  security.polkit.enable = true;
-  security.polkit.extraConfig = ''
-    polkit.addRule(function(action, subject) {
-      if (subject.isInGroup("wheel")) {
-        if (action.id.indexOf("org.freedesktop.secrets") === 0 ||
-            action.id.indexOf("org.freedesktop.secret") === 0 ||
-            action.id.indexOf("org.gnome.keyring") === 0) {
-          return polkit.Result.YES;
+  security.polkit = {
+    enable = true;
+    extraConfig = ''
+      polkit.addRule(function(action, subject) {
+        if (subject.isInGroup("wheel")) {
+          if (action.id.indexOf("org.freedesktop.secrets") === 0 ||
+              action.id.indexOf("org.freedesktop.secret") === 0 ||
+              action.id.indexOf("org.gnome.keyring") === 0) {
+            return polkit.Result.YES;
+          }
+          if (action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+              action.id == "org.freedesktop.udisks2.filesystem-mount-system" ||
+              action.id == "org.freedesktop.udisks2.encrypted-unlock" ||
+              action.id == "org.freedesktop.udisks2.eject-media") {
+            return polkit.Result.YES;
+          }
         }
-        if (action.id == "org.freedesktop.udisks2.filesystem-mount" ||
-            action.id == "org.freedesktop.udisks2.filesystem-mount-system" ||
-            action.id == "org.freedesktop.udisks2.encrypted-unlock" ||
-            action.id == "org.freedesktop.udisks2.eject-media") {
-          return polkit.Result.YES;
-        }
-      }
-    });
-  '';
+      });
+    '';
+  };
 
   services.gnome.gnome-keyring.enable = true;
 
-  security.pam.services = {
-    login.enableGnomeKeyring = true;
-    ly.enableGnomeKeyring = true;
-    niri.enableGnomeKeyring = true;
-    autologin.enableGnomeKeyring = true;
-    greetd.enableGnomeKeyring = true;
-    greetd-autologin.enableGnomeKeyring = true;
-    tuigreet.enableGnomeKeyring = true;
-    sddm.enableGnomeKeyring = true;
-    gdm.enableGnomeKeyring = true;
-    gdm-autologin.enableGnomeKeyring = true;
-    lightdm.enableGnomeKeyring = true;
-    swaylock = {};
-  };
+  security.pam.services = lib.mkMerge [
+    {
+      login.enableGnomeKeyring = true;
+      niri.enableGnomeKeyring = true;
+      swaylock = {};
+    }
+    (lib.mkIf (dm == "tuigreet") {
+      greetd.enableGnomeKeyring = true;
+    })
+    (lib.mkIf (dm == "ly") {
+      ly.enableGnomeKeyring = true;
+    })
+    (lib.mkIf (dm == "gdm") {
+      gdm.enableGnomeKeyring = true;
+      gdm-autologin.enableGnomeKeyring = true;
+    })
+  ];
 
-  # ---------------------------------------------------------------------------
-  # 🪟 XDG Desktop Portals Engine
-  # ---------------------------------------------------------------------------
   xdg.portal = {
     enable = true;
     wlr.enable = false;
-
     extraPortals = with pkgs; [
       xdg-desktop-portal-gnome
       xdg-desktop-portal-gtk
     ];
-
     config = {
-      common = {
-        default = lib.mkDefault ["gtk"];
-      };
+      common.default = lib.mkDefault ["gtk"];
       niri = {
         default = lib.mkForce ["gnome" "gtk"];
         "org.freedesktop.impl.portal.ScreenCast" = "gnome";

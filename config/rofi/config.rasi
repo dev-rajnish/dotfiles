@@ -1,0 +1,44 @@
+// =============================================================================
+//  Rofi Application Launcher (Category-Based Riced Setup)
+//  Location: ~/.config/rofi/config.rasi
+// =============================================================================
+
+configuration {
+    modes: "categories:rofi-categories,drun,run,window,filebrowser";
+    show-icons: true;
+    icon-theme: "Tela-circle";
+
+    // Category tab labels
+    display-categories: "󰏗  Categories";
+    display-drun: "󰀻  Apps";
+    display-run: "  Run";
+    display-window: "󰖯  Windows";
+    display-filebrowser: "󰉋  Files";
+    display-dmenu: "❯";
+
+    // Show app name + subtle category/generic label; allow fuzzy search by category
+    drun-display-format: "{name} <span size='small' alpha='55%'>{generic}</span>";
+    drun-match-fields: "name,generic,exec,categories,keywords";
+    drun-show-actions: false;
+
+    // Filebrowser settings
+    filebrowser {
+        directories-first: true;
+        sorting-method: "name";
+    }
+
+    // Matching & navigation
+    matching: "fuzzy";
+    sort: true;
+    sorting-method: "fzf";
+    case-sensitive: false;
+    click-to-exit: true;
+    hover-select: false;
+    scroll-method: 0;
+    sidebar-mode: true;
+}
+
+@import "generated-appearance.rasi"
+
+// `@theme` replaces Rofi's built-in Solarized Light theme completely
+@theme "theme.rasi"

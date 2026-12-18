@@ -1,18 +1,35 @@
 # =============================================================================
-#  Hardware Services Module (modules/nixos/hardware.nix)
-#  Manages Bluetooth and Power/Lid Inhibit policies
+#  Shared Hardware, Power & Peripherals (modules/nixos/hardware.nix)
+#  Host-specific quirks (AMD wakeup paths, audio init) live in modules/hosts/
 # =============================================================================
 {
-  config,
   lib,
-  pkgs,
-  env,
+  settings,
   ...
-}: {
-  # ---------------------------------------------------------------------------
-  # 📡 Bluetooth Hardware Daemon & Power Configuration
-  # ---------------------------------------------------------------------------
-  hardware.bluetooth = lib.mkIf (env.enableBluetooth or false) {
+}: let
+  enableBluetooth = settings.features.enableBluetooth or false;
+  enableLidInhibit = settings.features.enableLidInhibit or false;
+in {
+  services = {
+    libinput.enable = true;
+    fstrim.enable = true;
+    udisks2 = {
+      enable = true;
+      mountOnMedia = true;
+    };
+    upower.enable = true;
+    power-profiles-daemon.enable = true;
+    blueman.enable = enableBluetooth;
+
+    udev.extraRules = lib.mkMerge [
+      ''SUBSYSTEM=="usb", ATTR{idVendor}=="2717", MODE="0666", GROUP="adbusers"''
+      (lib.mkIf enableLidInhibit ''
+        ACTION=="add", SUBSYSTEM=="input", ATTR{name}=="Lid Switch", ATTR{inhibited}="1"
+      '')
+    ];
+  };
+
+  hardware.bluetooth = lib.mkIf enableBluetooth {
     enable = true;
     powerOnBoot = true;
     settings = {
@@ -25,21 +42,13 @@
       };
     };
   };
-  services.blueman.enable = env.enableBluetooth or false;
 
-  # ---------------------------------------------------------------------------
-  # ⚡ Power Management & Lid Switch Inhibit
-  # ---------------------------------------------------------------------------
-  boot.kernelParams = lib.mkIf (env.enableLidInhibit or false) [
+  boot.kernelParams = lib.mkIf enableLidInhibit [
     "acpi.ec_no_wakeup=1"
     "button.lid_init_state=method"
   ];
 
-  services.udev.extraRules = lib.mkIf (env.enableLidInhibit or false) ''
-    ACTION=="add", SUBSYSTEM=="input", ATTR{name}=="Lid Switch", ATTR{inhibited}="1"
-  '';
-
-  services.logind.settings.Login = lib.mkIf (env.enableLidInhibit or false) {
+  services.logind.settings.Login = lib.mkIf enableLidInhibit {
     HandleLidSwitch = "ignore";
     HandleLidSwitchExternalPower = "ignore";
     HandleLidSwitchDocked = "ignore";
@@ -48,16 +57,10 @@
     HandlePowerKeyLongPress = "poweroff";
   };
 
-  systemd.services.disable-lid-touchpad-wakeups = lib.mkIf (env.enableLidInhibit or false) {
-    description = "Disable ACPI and I2C Sensor False Wakeups from Suspend";
-    wantedBy = [
-      "sleep.target"
-      "suspend.target"
-    ];
-    before = [
-      "sleep.target"
-      "suspend.target"
-    ];
+  systemd.services.disable-lid-touchpad-wakeups = lib.mkIf enableLidInhibit {
+    description = "Disable ACPI and I2C sensor false wakeups from suspend";
+    wantedBy = ["sleep.target" "suspend.target"];
+    before = ["sleep.target" "suspend.target"];
     script = ''
       for f in /sys/class/input/input*/inhibited; do
         dev_dir=$(dirname "$f")
@@ -72,7 +75,7 @@
         fi
       done
 
-      for f in /sys/bus/i2c/devices/*/power/wakeup /sys/devices/platform/AMDI0010:*/i2c-*/i2c-*/power/wakeup /sys/devices/platform/USBC000:*/power_supply/*/power/wakeup; do
+      for f in /sys/bus/i2c/devices/*/power/wakeup; do
         if [ -f "$f" ]; then
           echo disabled > "$f" || true
         fi

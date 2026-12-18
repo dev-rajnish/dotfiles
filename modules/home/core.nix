@@ -1,41 +1,20 @@
 # =============================================================================
-#  Standalone Home Manager Configuration Module (modules/home/core.nix)
+#  Home Manager Core Configuration (modules/home/core.nix)
+#  Identity, live config symlinks, session variables, and activation hooks
 # =============================================================================
 {
   config,
   lib,
   pkgs,
-  inputs,
-  env,
+  settings,
   ...
 }: let
-  dotfilesDir = let
-    configured = "${config.home.homeDirectory}/${env.dotfilesDir or "shoelace"}";
-  in
-    if builtins.pathExists configured
-    then configured
-    else if builtins.pathExists "${config.home.homeDirectory}/sl"
-    then "${config.home.homeDirectory}/sl"
-    else "${config.home.homeDirectory}/shoelace";
-  ui = env.ui or env;
-  fonts = ui.fonts or env.fonts or {};
-  sizes = ui.sizes or env.sizes or {};
-  cursor = ui.cursor or env.cursor or {};
-  icons = ui.icons or env.icons or {};
-  theme = env.theme or "rose-pine";
-  polarity = env.polarity or "dark";
-  desktopFontSize = "${toString (builtins.floor (sizes.desktop or 12.0))}pt";
-  getFontName = fontSpec:
-    if builtins.isAttrs fontSpec
-    then fontSpec.family or fontSpec.name or "Inter"
-    else fontSpec;
+  sys = settings.system;
+  apps = settings.apps;
+  configDir = "${config.home.homeDirectory}/${sys.dotfilesDir or "_me/nixos-config"}";
 
-  schemeName = env.schemeName or "rose-pine";
-  schemeFile = "${pkgs.base16-schemes}/share/themes/${schemeName}.yaml";
-
-  # Dynamic dotfile auto-discovery from config/ directory
-  configDir = ../../config;
-  rawConfigEntries = builtins.readDir configDir;
+  repoConfigDir = ../../config;
+  rawConfigEntries = builtins.readDir repoConfigDir;
   validConfigEntries =
     lib.filterAttrs (
       name: _:
@@ -44,48 +23,32 @@
         && name != "README.md"
     )
     rawConfigEntries;
-  autoConfigFiles =
+  linkedConfigFiles =
     lib.mapAttrs' (name: _: {
-      name = name;
-      value = {
-        source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/config/${name}";
-      };
+      inherit name;
+      value.source = config.lib.file.mkOutOfStoreSymlink "${configDir}/config/${name}";
     })
     validConfigEntries;
 in {
-  # ---------------------------------------------------------------------------
-  # 👤 User & Home Manager Identity
-  # ---------------------------------------------------------------------------
   home = {
-    username = env.username;
-    homeDirectory = "/home/${env.username}";
-    stateVersion = env.stateVersion;
+    username = lib.mkDefault sys.username;
+    homeDirectory = lib.mkDefault "/home/${sys.username}";
+    stateVersion = lib.mkDefault sys.stateVersion;
     backupFileExtension = "backup";
     enableNixpkgsReleaseCheck = true;
 
     sessionVariables = {
-      EDITOR = env.editor;
-      TERMINAL = env.terminal;
-      BROWSER = lib.mkDefault env.browser;
+      EDITOR = apps.editor;
+      TERMINAL = apps.terminal;
+      BROWSER = lib.mkDefault apps.browser;
       SHELL = "${pkgs.fish}/bin/fish";
       MAN_DISABLE_CACHE = 1;
       SSH_ASKPASS = "";
       GIT_ASKPASS = "";
       NIXPKGS_ALLOW_UNFREE = "1";
     };
-
-    packages = [
-      pkgs.shoelace-bin
-      pkgs.dconf
-      pkgs.antigravity-cli
-      pkgs.helium
-      pkgs.plain-app
-    ];
   };
 
-  # ---------------------------------------------------------------------------
-  # 🛠️ Program Configurations
-  # ---------------------------------------------------------------------------
   programs = {
     home-manager.enable = true;
     nix-index.enable = true;
@@ -106,123 +69,39 @@ in {
 
   manual.manpages.enable = false;
 
-  # ---------------------------------------------------------------------------
-  # 🔗 Dotfile Symlinks
-  # ---------------------------------------------------------------------------
   xdg.configFile =
-    autoConfigFiles
+    linkedConfigFiles
     // {
-      # Custom asset mappings outside config/ directory
-      "background".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/assets/wallpaper.jpg";
-      "wallpaper.jpg".source = config.lib.file.mkOutOfStoreSymlink "${dotfilesDir}/assets/wallpaper.jpg";
+      "background".source = config.lib.file.mkOutOfStoreSymlink "${configDir}/assets/wallpaper.jpg";
+      "wallpaper.jpg".source = config.lib.file.mkOutOfStoreSymlink "${configDir}/assets/wallpaper.jpg";
     };
 
-  # ---------------------------------------------------------------------------
-  # 📁 Imperative MIME Management (Handled via handlr-regex & shoelace templates)
-  # ---------------------------------------------------------------------------
+  # MIME types are managed by handlr-regex and templates/mimeapps.list
   xdg.mimeApps.enable = false;
-
-  # ---------------------------------------------------------------------------
-  # 🎨 Stylix Desktop & Base16 Scheme
-  # ---------------------------------------------------------------------------
-  stylix = {
-    enable = true;
-    enableReleaseChecks = false;
-    autoEnable = false;
-    polarity = polarity;
-    base16Scheme = schemeFile;
-
-    targets = {
-      gtk.enable = true;
-      gnome.enable = false;
-    };
-
-    cursor = {
-      package = pkgs.bibata-cursors;
-      name = cursor.name or "Bibata-Modern-Classic";
-      size = cursor.size or 32;
-    };
-
-    icons = {
-      enable = true;
-      package = pkgs.tela-circle-icon-theme;
-      dark = icons.dark or icons.theme or "Tela-circle-dark";
-      light = icons.light or icons.theme or "Tela-circle-light";
-    };
-
-    fonts = {
-      sizes.applications = builtins.floor (sizes.desktop or 12.0);
-
-      emoji = {
-        name = getFontName (fonts.emoji or "Noto Color Emoji");
-        package = pkgs.noto-fonts-color-emoji;
-      };
-      monospace = {
-        name = getFontName (fonts.mono or "JetBrainsMono Nerd Font");
-        package = pkgs.nerd-fonts.jetbrains-mono;
-      };
-      sansSerif = {
-        name = getFontName (fonts.sans or "Inter");
-        package = pkgs.inter;
-      };
-      serif = {
-        name = getFontName (fonts.serif or "Inter");
-        package = pkgs.inter;
-      };
-    };
-  };
-
-  # ---------------------------------------------------------------------------
-  # 🎨 Desktop & Theming Preferences
-  # ---------------------------------------------------------------------------
-  fonts.fontconfig.enable = true;
-
-  dconf.settings = {
-    "org/gnome/desktop/interface" = {
-      color-scheme = lib.mkDefault (
-        if polarity == "dark"
-        then "prefer-dark"
-        else "default"
-      );
-      cursor-theme = lib.mkDefault (cursor.name or "Bibata-Modern-Classic");
-      cursor-size = lib.mkDefault (cursor.size or 32);
-      icon-theme = lib.mkDefault (
-        if polarity == "dark"
-        then (icons.dark or icons.theme or "Tela-circle-dark")
-        else (icons.light or icons.theme or "Tela-circle-light")
-      );
-      font-name = lib.mkDefault "${getFontName (fonts.sans or "Inter")} ${desktopFontSize}";
-      document-font-name = lib.mkDefault "${getFontName (fonts.sans or "Inter")} ${desktopFontSize}";
-      monospace-font-name = lib.mkDefault "${getFontName (fonts.mono or "JetBrainsMono Nerd Font")} ${desktopFontSize}";
-    };
-  };
 
   news.display = "silent";
 
-  # ---------------------------------------------------------------------------
-  # ⚡ Activation Hooks (Dynamic template rendering & live reload)
-  # ---------------------------------------------------------------------------
   home.activation = {
-    renderShoelaceTemplates = lib.hm.dag.entryAfter ["writeBoundary"] ''
-      if [ -d "${dotfilesDir}" ]; then
-        $DRY_RUN_CMD echo "👟 Shoelace: Rendering application templates & packages on activation..."
+    renderTemplates = lib.hm.dag.entryAfter ["writeBoundary"] ''
+      if [ -d "${configDir}" ]; then
+        $DRY_RUN_CMD echo "Rendering templates..."
         export PATH="${lib.makeBinPath [pkgs.python3 pkgs.minijinja pkgs.coreutils pkgs.findutils pkgs.gnused pkgs.gawk pkgs.which]}:$PATH"
-        if [ -x "${dotfilesDir}/bin/sl-render" ]; then
-          $DRY_RUN_CMD "${dotfilesDir}/bin/sl-render" -q || true
-        elif [ -f "${dotfilesDir}/bin/sl-render" ]; then
-          $DRY_RUN_CMD chmod +x "${dotfilesDir}/bin/sl-render"
-          $DRY_RUN_CMD "${dotfilesDir}/bin/sl-render" -q || true
+        if [ -x "${configDir}/bin/render-templates" ]; then
+          $DRY_RUN_CMD "${configDir}/bin/render-templates" -q || true
+        elif [ -f "${configDir}/bin/render-templates" ]; then
+          $DRY_RUN_CMD chmod +x "${configDir}/bin/render-templates"
+          $DRY_RUN_CMD "${configDir}/bin/render-templates" -q || true
         fi
       fi
     '';
 
-    reloadDesktopSession = lib.hm.dag.entryAfter ["linkGeneration"] ''
+    reloadDesktop = lib.hm.dag.entryAfter ["linkGeneration"] ''
       if [ -n "''${WAYLAND_DISPLAY:-}" ] || [ -n "''${DISPLAY:-}" ]; then
-        $DRY_RUN_CMD echo "👟 Shoelace: Reloading desktop daemons and styling..."
+        $DRY_RUN_CMD echo "Reloading desktop daemons..."
         ${pkgs.procps}/bin/pkill -SIGUSR1 kitty 2>/dev/null || true
         if ${pkgs.procps}/bin/pgrep -x wbg >/dev/null 2>&1; then
           ${pkgs.procps}/bin/pkill -x wbg 2>/dev/null || true
-          ${pkgs.wbg}/bin/wbg -s "${dotfilesDir}/assets/wallpaper.jpg" >/dev/null 2>&1 &
+          ${pkgs.wbg}/bin/wbg -s "${configDir}/assets/wallpaper.jpg" >/dev/null 2>&1 &
         fi
       fi
     '';

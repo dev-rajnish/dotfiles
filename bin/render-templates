@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""
+Template Renderer (bin/render-templates)
+Renders templates specified in templates.toml using MiniJinja and deep-merged settings/*.toml.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:
+    print("Error: Python 3.11+ is required for the built-in 'tomllib' module.")
+    sys.exit(1)
+
+
+def get_root_dir() -> Path:
+    """Finds the root directory of the NixOS configuration repository."""
+    env_dir = os.environ.get("NIXOS_CONFIG_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+
+    script_path = Path(__file__).resolve()
+    potential_root = script_path.parents[1]
+    if (potential_root / "templates.toml").exists() or (potential_root / "settings").exists():
+        return potential_root
+
+    cwd = Path.cwd()
+    if (cwd / "templates.toml").exists() or (cwd / "settings").exists():
+        return cwd
+
+    fallback = Path.home() / "_me" / "nixos-config"
+    if (fallback / "templates.toml").exists():
+        return fallback.resolve()
+
+    return potential_root
+
+
+def find_minijinja_cmd() -> list[str]:
+    """Finds the command to execute minijinja-cli."""
+    if shutil.which("minijinja-cli"):
+        return ["minijinja-cli"]
+    if shutil.which(","):
+        return [",", "minijinja-cli"]
+    if shutil.which("nix-shell"):
+        return ["nix-shell", "-p", "minijinja", "--run", "minijinja-cli"]
+
+    print("Error: 'minijinja-cli' not found in PATH or via ','.")
+    sys.exit(1)
+
+
+def deep_merge(target: dict, source: dict) -> None:
+    """Recursively merges source dict into target dict."""
+    for key, value in source.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            deep_merge(target[key], value)
+        else:
+            target[key] = value
+
+
+def collect_settings(root_dir: Path, settings_dirs: list[str]) -> dict:
+    """Scans and deep-merges all TOML files under settings_dirs."""
+    context: dict = {}
+    for d in settings_dirs:
+        dir_path = (root_dir / d) if not Path(d).is_absolute() else Path(d)
+        if not dir_path.exists():
+            continue
+
+        for toml_path in sorted(dir_path.rglob("*.toml")):
+            parts = toml_path.parts
+            if "themes" in parts or "templates" in parts:
+                continue
+            if toml_path.name == "templates.toml":
+                continue
+
+            try:
+                with open(toml_path, "rb") as f:
+                    deep_merge(context, tomllib.load(f))
+            except Exception as e:
+                print(f"Warning reading {toml_path}: {e}", file=sys.stderr)
+
+    return context
+
+
+def get_category(app: str, tmpl: str) -> str:
+    """Classifies a template mapping into theme, appearance, or shell."""
+    tmpl_lower = tmpl.lower()
+    app_lower = app.lower()
+
+    if "color" in tmpl_lower or "theme" in tmpl_lower:
+        return "theme"
+    if app_lower in ("fish", "bash", "zsh", "nu", "shell") or any(k in tmpl_lower for k in ("alias", "path", "env")):
+        return "shell"
+    return "appearance"
+
+
+def render_templates(category_filter: str | None = None, quiet: bool = False) -> int:
+    """Renders templates specified in templates.toml using settings/*.toml."""
+    root_dir = get_root_dir()
+    config_file = root_dir / "templates.toml"
+
+    if not config_file.exists():
+        print(f"✖ Configuration not found at: {config_file}")
+        sys.exit(1)
+
+    with open(config_file, "rb") as f:
+        cfg = tomllib.load(f)
+
+    paths_cfg = cfg.get("paths", {})
+    templates_dir = root_dir / paths_cfg.get("templates_dir", "templates")
+    config_dir = root_dir / paths_cfg.get("config_dir", "config")
+    settings_dirs = paths_cfg.get("settings_dirs", ["settings"])
+
+    context = collect_settings(root_dir, settings_dirs)
+    json_context = json.dumps(context)
+
+    mappings = []
+    for key, val in cfg.items():
+        if key == "paths" or not isinstance(val, list):
+            continue
+
+        app_name = "" if key == "mappings" else key
+        for entry in val:
+            if isinstance(entry, dict):
+                tmpl = entry.get("tmpl") or entry.get("template", "")
+                dest = entry.get("dest") or entry.get("destination", "")
+                entry_app = entry.get("app") or entry.get("app_name", app_name)
+
+                if tmpl and dest:
+                    cat = get_category(entry_app, tmpl)
+                    full_tmpl = f"{entry_app}/{tmpl}" if (entry_app and not tmpl.startswith(f"{entry_app}/")) else tmpl
+                    full_dest = f"{entry_app}/{dest}" if (entry_app and not dest.startswith(f"{entry_app}/")) else dest
+
+                    if category_filter is None or category_filter == cat:
+                        mappings.append({"tmpl": full_tmpl, "dest": full_dest, "category": cat})
+
+    minijinja_cmd = find_minijinja_cmd()
+    rendered_count = 0
+
+    for m in mappings:
+        tmpl_path = templates_dir / m["tmpl"]
+        dest_path = config_dir / m["dest"]
+
+        if not tmpl_path.exists():
+            if not quiet:
+                print(f"  ⚠ Missing template: {m['tmpl']} at {tmpl_path}")
+            continue
+
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        cmd = [*minijinja_cmd, "--format", "json", str(tmpl_path), "-", "-o", str(dest_path)]
+
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            _, stderr = proc.communicate(input=json_context)
+
+            if proc.returncode == 0:
+                if not quiet:
+                    display_dest = str(dest_path.relative_to(root_dir))
+                    print(f"  ✓ Rendered: {m['tmpl']} -> {display_dest}")
+                rendered_count += 1
+            else:
+                print(f"  ✖ Failed to render {m['tmpl']}:\n{stderr}")
+        except Exception as e:
+            print(f"  ✖ Execution error rendering {m['tmpl']}: {e}")
+
+    return rendered_count
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Render config templates from settings/*.toml")
+    parser.add_argument("--theme", action="store_true", help="Render theme color templates only")
+    parser.add_argument("--appearance", action="store_true", help="Render appearance/UI templates only")
+    parser.add_argument("--shell", action="store_true", help="Render shell templates only")
+    parser.add_argument("-q", "--quiet", action="store_true", help="Suppress verbose output")
+    args = parser.parse_args()
+
+    category = None
+    title = "Template Renderer"
+    if args.theme:
+        category = "theme"
+        title = "Theme Color Renderer"
+    elif args.appearance:
+        category = "appearance"
+        title = "Appearance & UI Renderer"
+    elif args.shell:
+        category = "shell"
+        title = "Shell Environment Renderer"
+
+    if not args.quiet:
+        print(f"─── {title} ───")
+
+    count = render_templates(category_filter=category, quiet=args.quiet)
+
+    if not args.quiet:
+        print(f"\nComplete: {count} templates rendered.\n")
+
+
+if __name__ == "__main__":
+    main()

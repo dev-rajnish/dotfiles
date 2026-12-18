@@ -2,7 +2,12 @@
 #  Home Manager User Systemd Services
 #  Manages user session daemons (clipboard, wallpaper, bar, keyring, auth agent)
 # =============================================================================
-{pkgs, ...}: {
+{
+  lib,
+  pkgs,
+  settings,
+  ...
+}: {
   systemd.user.services = {
     # ---------------------------------------------------------------------------
     # 📋 Cliphist Clipboard Manager
@@ -91,7 +96,7 @@
     # ---------------------------------------------------------------------------
     # 🔑 GNOME Keyring Unlock Daemon
     # ---------------------------------------------------------------------------
-    gnome-keyring-unlock = {
+    gnome-keyring-unlock = lib.mkIf (settings.features.enableAutoLogin or false) {
       Unit = {
         Description = "Auto-unlock GNOME Keyring daemon for autologin session";
         PartOf = ["graphical-session.target"];

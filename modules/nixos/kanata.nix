@@ -2,31 +2,31 @@
 #  Kanata Keyboard Remapping Daemon (modules/nixos/kanata.nix)
 # =============================================================================
 {
-  config,
   lib,
   pkgs,
-  env,
+  settings,
   ...
-}:
-lib.mkIf (env.enableKanata or false) {
-  environment.systemPackages = [pkgs.kanata];
+}: let
+  username = settings.system.username;
+in
+  lib.mkIf (settings.features.enableKanata or false) {
+    environment.systemPackages = [pkgs.kanata];
 
-  hardware.uinput.enable = true;
-  services.udev.extraRules = ''KERNEL=="uinput", OWNER="${env.username}", MODE="0600"'';
-  users.users.${env.username}.extraGroups = ["input" "uinput"];
+    hardware.uinput.enable = true;
+    services.udev.extraRules = ''KERNEL=="uinput", OWNER="${username}", MODE="0600"'';
+    users.users.${username}.extraGroups = ["input" "uinput"];
 
-  services.kanata = {
-    enable = true;
-    package = pkgs.kanata;
-
-    keyboards."default" = {
-      devices = [];
-      extraArgs = ["--nodelay"];
-      extraDefCfg = ''
-        process-unmapped-keys yes
-        concurrent-tap-hold yes
-      '';
-      config = builtins.readFile ./kanata.config.kbd;
+    services.kanata = {
+      enable = true;
+      package = pkgs.kanata;
+      keyboards."default" = {
+        devices = [];
+        extraArgs = ["--nodelay"];
+        extraDefCfg = ''
+          process-unmapped-keys yes
+          concurrent-tap-hold yes
+        '';
+        config = builtins.readFile ./kanata.config.kbd;
+      };
     };
-  };
-}
+  }

@@ -3,11 +3,8 @@
 #  Customized Firefox Developer Edition (Default), Zen Browser & Browser Suite
 # =============================================================================
 {
-  config,
-  lib,
   pkgs,
   inputs,
-  env,
   ...
 }: {
   imports = [

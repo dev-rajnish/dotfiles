@@ -12,10 +12,11 @@ spawn-at-startup "systemctl" "--user" "restart" "xdg-desktop-portal" "xdg-deskto
 // Polkit Authentication Agent, GNOME Keyring Daemon & Cliphist are managed via systemd user services
 
 
-// Wallpaper (wbg), Brightness & Status Bar Panel
-spawn-at-startup "sh" "-c" "wbg -s ~/sl/assets/wallpaper.jpg"
+// Wallpaper (wbg) & Brightness
+spawn-at-startup "sh" "-c" "wbg -s ~/.config/wallpaper.jpg"
 spawn-at-startup "brightnessctl" "s" "80%"
-spawn-at-startup "wayle" "panel" "restart"
+// Note: Wayle status bar & Polkit are managed cleanly via systemd user services (modules/home/services.nix)
 
 // Swayidle Management
 //spawn-at-startup "swayidle" "-w" "timeout" "300" "swaylock -f" "timeout" "600" "niri msg action power-off-monitors" "resume" "niri msg action power-on-monitors" "before-sleep" "swaylock -f"
+spawn-at-startup "battery-alert"

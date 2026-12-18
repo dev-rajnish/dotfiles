@@ -1,0 +1,43 @@
+# =============================================================================
+#  Shell Aliases & Command Shortcuts (settings/alias.toml)
+# =============================================================================
+
+[alias]
+
+open = "handlr open"
+
+cfg = "cd ~/_me/nixos-config"
+
+c = "cd ~/.config"
+
+ls = "eza --icons --group-directories-first"
+
+ll = "eza -l --icons --git --group-directories-first"
+
+la = "eza -la --icons --git --group-directories-first"
+
+lt = "eza --tree --icons --level=2"
+
+cat = "bat --style=header,grid"
+
+top = "btop"
+
+q = "exit"
+
+n = "niri"
+
+pkg-in = "nvim ~/_me/nixos-config/modules/home/pkgs.nix"
+
+add-path = "nvim ~/_me/nixos-config/settings/path.toml"
+
+add-alias = "nvim ~/_me/nixos-config/settings/alias.toml ~/_me/nixos-config/settings/env.toml"
+
+add-env = "nvim ~/_me/nixos-config/settings/env.toml"
+
+edit-appearance = "nvim ~/_me/nixos-config/settings/layout-and-window.toml ~/_me/nixos-config/settings/ui.toml"
+
+# Nix Profile & Ad-hoc Packages
+list-pkgs = "nix profile list"
+add-pkgs = "nix profile install nixpkgs#"
+remove-pkgs = "nix profile remove"
+upgrade-pkgs = "nix profile upgrade --all"
